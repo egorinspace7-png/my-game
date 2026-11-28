@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Моя Онлайн Игра</title>
+<style>
+  body { margin:0; background:#111; overflow:hidden; font-family:Arial, sans-serif; color:#fff; }
+  canvas { display:block; }
+  #ui { position:fixed; top:10px; left:10px; background:rgba(0,0,0,0.7); padding:10px; border-radius:8px; }
+</style>
+</head>
+<body>
+<div id="ui">WASD — ходить · Мышь — целиться · ЛКМ — стрелять</div>
+<canvas id="game"></canvas>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+function resize() { canvas.width = innerWidth; canvas.height = innerHeight; }
+addEventListener('resize', resize); resize();
+
+let myId, mapW = 3000, mapH = 3000;
+let me = { x: 0, y: 0 };
+let players = {};
+const keys = {};
+
+socket.on('init', d => { myId = d.id; mapW = d.map.w; mapH = d.map.h; });
+socket.on('state', s => { players = s; if (players[myId]) me = players[myId]; });
+
+addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+canvas.addEventListener('mousedown', e => {
+  if (!players[myId]) return;
+  const cx = canvas.width / 2, cy = canvas.height / 2;
+  const dx = e.clientX - cx, dy = e.clientY - cy;
+  const len = Math.hypot(dx, dy) || 1;
+  socket.emit('shoot', { x: me.x, y: me.y, vx: (dx / len) * 10, vy: (dy / len) * 10 });
+});
+
+setInterval(() => {
+  if (!players[myId]) return;
+  const speed = 5;
+  let nx = me.x, ny = me.y;
+  if (keys['w'] || keys['ц']) ny -= speed;
+  if (keys['s'] || keys['ы']) ny += speed;
+  if (keys['a'] || keys['ф']) nx -= speed;
+  if (keys['d'] || keys['в']) nx += speed;
+  nx = Math.max(0, Math.min(mapW, nx));
+  ny = Math.max(0, Math.min(mapH, ny));
+  me.x = nx; me.y = ny;
+  socket.emit('move', { x: nx, y: ny });
+}, 1000 / 30);
+
+function draw() {
+  ctx.fillStyle = '#111';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const camX = me.x - canvas.width / 2;
+  const camY = me.y - canvas.height / 2;
+  ctx.strokeStyle = '#222';
+  const step = 100;
+  for (let x = -camX % step; x < canvas.width; x += step) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+  }
+  for (let y = -camY % step; y < canvas.height; y += step) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+  }
+  ctx.strokeStyle = '#f44'; ctx.lineWidth = 4;
+  ctx.strokeRect(-camX, -camY, mapW, mapH);
+  for (const id in players) {
+    const p = players[id];
+    const sx = p.x - camX, sy = p.y - camY;
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(sx, sy, 20, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = '14px Arial';
+    ctx.fillText('Игрок ' + id.slice(0, 4), sx - 30, sy - 30);
+    for (const b of p.bullets) {
+      ctx.fillStyle = '#ff0';
+      ctx.beginPath(); ctx.arc(b.x - camX, b.y - camY, 5, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  requestAnimationFrame(draw);
+}
+draw();
+</script>
+</body>
+</html>
